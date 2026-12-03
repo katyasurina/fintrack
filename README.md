@@ -1,75 +1,106 @@
-# FinTrack — сервіс трекінгу особистих фінансів
+<div align="center">
 
-Стек: **PostgreSQL** · **Node.js + Express** · **node-postgres (pg)** · React + Vite + Tailwind CSS v4 + React Router + Framer Motion + lucide-react (графіки — власний SVG). Авторизація — JWT.
+# FinTrack
 
-## Запуск
+**Сервіс для обліку особистих фінансів: куди йдуть гроші — видно одразу**
 
-1. Встановіть Node.js 18+ та PostgreSQL 14+.
-2. Створіть базу: `createdb fintrack` (або через pgAdmin).
-3. Скопіюйте `.env.example` → `.env` і вкажіть свій `DATABASE_URL`.
-4. Встановіть залежності та ініціалізуйте БД:
-   ```
-   npm install
-   npm run db:init     # виконує db/schema.sql та db/seed.sql
-   npm start
-   ```
-5. Відкрийте http://localhost:3000
+Рахунки, бюджети, цілі, регулярні платежі та прогноз на місяць в одному застосунку.
+Світла й темна теми, звичайний українською.
 
+<img src="docs/screenshots/landing-light.png" alt="Головна сторінка FinTrack, світла тема" width="860">
 
-## Запуск (Docker)
+</div>
+
+---
+
+## Що вміє FinTrack
+
+### Огляд: усе важливе на одному екрані
+
+Баланс, динаміка доходів і витрат за пів року, порівняння з минулим місяцем, прогноз і підказки, що варто змінити.
+
+<img src="docs/screenshots/overview.png" alt="Сторінка Огляд" width="860">
+
+### Скільки можна витратити сьогодні
+
+FinTrack рахує денний ліміт із ваших бюджетів і залишку на рахунках, показує прогноз витрат до кінця місяця і попереджає заздалегідь, якщо гроші можуть закінчитися раніше.
+
+### Регулярні платежі
+
+Підписки, комуналка, оренда чи зарплата створюються самі в потрібний день. Платіж можна призупинити в будь-який момент, а календар показує, що спишеться найближчим часом.
+
+<img src="docs/screenshots/recurring.png" alt="Регулярні платежі" width="860">
+
+### Операції та імпорт виписки
+
+Усі витрати й доходи в одному списку з пошуком і фільтрами. Виписку з банку можна завантажити файлом CSV: застосунок сам розпізнає суми, підкаже категорії, відсіє дублікати, а імпорт можна скасувати одним кліком.
+
+<img src="docs/screenshots/transactions.png" alt="Список операцій" width="860">
+
+### Рахунки, бюджети та цілі
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/budgets.png" alt="Бюджети"></td>
+    <td width="50%"><img src="docs/screenshots/goals.png" alt="Цілі накопичення"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Бюджети</b><br>ліміти на категорії: шкала жовтіє, а потім червоніє</td>
+    <td align="center"><b>Цілі</b><br>відкладайте на мрію й дивіться прогрес</td>
+  </tr>
+</table>
+
+<img src="docs/screenshots/accounts.png" alt="Рахунки" width="860">
+
+### Світла й темна теми
+
+Перемикач завжди під рукою, вибір запам'ятовується.
+
+<img src="docs/screenshots/landing-dark.png" alt="Темна тема" width="860">
+
+---
+
+## Як запустити
+
+Потрібен лише [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```
-docker compose down -v      # якщо база вже створена зі старою схемою
 docker compose up --build
 ```
-Застосунок: http://localhost:5173 · API: http://localhost:3000
 
-Без Docker: `npm install && npm run db:init && npm start`, а в `client/` — `npm install && npm run dev`.
-Якщо база вже є й видаляти її не хочеться — `npm run db:migrate` додасть паролі, ролі й адміністратора.
+Коли збірка завершиться, відкрийте **http://localhost:5173**.
 
-## Деплой: Vercel + Supabase (без окремого сервера)
+Зупинити: `docker compose down`. Дані в базі збережуться.
 
-Увесь проєкт (фронтенд і Express-бекенд) працює в одному проєкті Vercel, база — у Supabase.
+### Пошта для кодів підтвердження
 
-1. **База.** На supabase.com створіть проєкт. Connect → **Transaction pooler** → скопіюйте рядок `postgresql://…:6543/postgres` і підставте свій пароль (спецсимволи в паролі кодуються, простіше задати пароль лише з літер і цифр).
-2. **Vercel.** Імпортуйте репозиторій, Root Directory залиште **коренем** (не `client`). Налаштування збірки беруться з `vercel.json`.
-3. **Змінні середовища (Vercel → Settings → Environment Variables):** `DATABASE_URL` (рядок із Supabase), `JWT_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`; за потреби `LOGIN_2FA`, `ADMIN_EMAIL`, `DEMO_CODES`.
-4. **Deploy.** При першому запиті бекенд сам створить таблиці (`db/schema.sql`, `db/features.sql`). Тестові дані — `db/seed.sql` через Supabase → SQL Editor, за потреби.
+Під час реєстрації та входу на пошту надходить 6-значний код. Щоб листи йшли справді, скопіюйте `.env.example` у `.env` і вкажіть дані SMTP-сервісу (наприклад, безкоштовного Brevo). Поки пошту не налаштовано, код показується прямо на сторінці (демо-режим).
 
-`VITE_API_URL` і `CORS_ORIGIN` потрібні лише якщо фронтенд і бекенд розміщені на різних доменах.
+### Тестовий вхід
 
-## Облікові записи для входу
+Можна зареєструватися самому або зайти як адміністратор: `admin@fintrack.app` / `admin123`. Це лише демо-акаунт, на справжньому сайті змініть пароль.
 
-| Роль | Email | Пароль |
-|---|---|---|
-| Адміністратор | admin@fintrack.app | admin123 |
+---
 
-Нові користувачі реєструються самі: на пошту приходить 6-значний код підтвердження.
-Тестові користувачі з `seed.sql` (`ivan.franko@example.com`, пароль `demo1234`) мають підтверджену пошту.
+## Викласти в інтернет
 
-## Підтвердження пошти та вхід
+Весь проєкт працює на **Vercel**, а база даних на **Supabase**: обидва мають безкоштовні плани.
 
-1. **Реєстрація.** Ім'я, email, пароль → сервер створює неактивний акаунт і надсилає код → користувач вводить код → акаунт активовано.
-2. **Вхід.** Пароль → код на пошту (двоетапний вхід) → доступ. Вимкнути другий крок: `LOGIN_2FA=off`.
-3. Код: 6 цифр, діє 10 хвилин, 5 спроб, повторно — не частіше ніж раз на 45 с; у базі зберігається лише SHA-256 хеш.
-4. Лист надсилається через SMTP (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` у `.env`). Без SMTP код друкується в консоль сервера: `docker compose logs backend`.
+1. На supabase.com створіть проєкт і скопіюйте рядок підключення (Connect → Transaction pooler, порт 6543).
+2. На vercel.com імпортуйте цей репозиторій, корінь проєкту не змінюйте.
+3. У налаштуваннях Vercel (Environment Variables) додайте: `DATABASE_URL`, `JWT_SECRET`, а також `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`.
+4. Натисніть Deploy. Таблиці в базі створяться самі при першому відкритті.
 
-## Маршрути клієнта
+---
 
-`/` лендінг · `/login`, `/register` · `/app/*` кабінет (потрібен вхід) · `/admin` лише для `role = admin`.
+<details>
+<summary><b>Для розробників: технології, структура, API</b></summary>
 
-## Нові можливості
+### Технології
 
-| Функція | Де в інтерфейсі | Що в БД / API |
-|---|---|---|
-| Регулярні платежі | «Регулярні» | таблиця `recurring_payments`, функції `process_recurring`, `advance_recurring_date`; `/api/recurring*` |
-| Прогноз і «можна витратити сьогодні» | «Огляд» | `/api/forecast` (SQL-агрегати + заплановані платежі + залишок бюджетів) |
-| Розумні підказки та порівняння місяців | «Огляд» | `/api/insights`, `view_monthly_category_totals`, `by_category_prev` у `/api/summary` |
-| Імпорт виписки CSV | «Операції» → «Імпорт CSV» | `import_batches`, `transactions.import_batch_id`, `category_rules`; `/api/import/*`, скасування імпорту |
+PostgreSQL 15, Node.js + Express, React + Vite + Tailwind CSS 4, Framer Motion, JWT-авторизація, Docker Compose.
 
-Усе це описано в `db/features.sql` (ідемпотентний). Бекенд застосовує його при старті, тож наявну БД перестворювати не треба.
-
-## Структура
+### Структура
 
 | Шлях | Призначення |
 |---|---|
@@ -77,12 +108,41 @@ docker compose up --build
 | `db/features.sql` | регулярні платежі, імпорт, правила категорій, VIEW порівняння |
 | `db/seed.sql` | тестові дані |
 | `server/index.js` | REST API, застосування `features.sql` |
-| `server/{features,recurring,forecast,insights,csv}.js` | нові модулі API |
-| `client/` | React + Vite + Tailwind, світла й темна теми |
+| `server/{features,recurring,forecast,insights,csv}.js` | регулярні платежі, прогноз, підказки, імпорт CSV |
+| `api/index.js` | точка входу для Vercel |
+| `client/` | інтерфейс (React) |
 
-## Зв'язок з лабораторними
+### Нові можливості в БД та API
+
+| Функція | Таблиці / функції | API |
+|---|---|---|
+| Регулярні платежі | `recurring_payments`, `process_recurring`, `advance_recurring_date` | `/api/recurring*` |
+| Прогноз місяця | SQL-агрегати, залишок бюджетів | `/api/forecast` |
+| Підказки та порівняння | `view_monthly_category_totals` | `/api/insights`, `/api/summary` |
+| Імпорт CSV | `import_batches`, `category_rules`, `transactions.import_batch_id` | `/api/import/*` |
+
+`db/features.sql` ідемпотентний, бекенд застосовує його при кожному старті, тож наявну базу перестворювати не потрібно.
+
+### Запуск без Docker
+
+```
+npm install
+npm run db:init
+npm start
+```
+У папці `client/`: `npm install` і `npm run dev`. Потрібні Node.js 18+ і PostgreSQL 14+, рядок `DATABASE_URL` у `.env`.
+
+### Вхід і коди
+
+1. Реєстрація: ім'я, email, пароль, потім код із пошти.
+2. Вхід: пароль і код (вимкнути другий крок: `LOGIN_2FA=off`).
+3. Код діє 10 хвилин, 5 спроб, у базі зберігається лише хеш SHA-256.
+
+### Зв'язок з лабораторними
 
 - Лаб. 4: 8 сутностей, зв'язки 1:N та M:N (`transaction_tags`).
-- Лаб. 5: запити «витрати за категоріями», «перевищення бюджету», «місяць з мін. витратами», «топ витрат» — у `/api/summary`.
-- Лаб. 6: `accounts.account_type`, таблиця `goals` з `goal_status` та `priority`.
+- Лаб. 5: запити «витрати за категоріями», «перевищення бюджету», «місяць з мін. витратами», «топ витрат» (`/api/summary`).
+- Лаб. 6: `accounts.account_type`, таблиця `goals` зі `goal_status` та `priority`.
 - Лаб. 7: `view_account_balances`, переказ між рахунками в одній транзакції (`transfer_funds`).
+
+</details>
