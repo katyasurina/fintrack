@@ -21,6 +21,17 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:Kate1133@db:5432/fintrack
       - PORT=3000
+      - JWT_SECRET=fintrack-docker-secret-change-me
+      # Пошта для кодів підтвердження (значення беруться з файлу .env поруч; порожньо = код у консолі backend)
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - LOGIN_2FA=${LOGIN_2FA:-on}
+      # Демо: якщо SMTP не налаштовано, код показується прямо на сторінці (off — лише в консолі сервера)
+      - DEMO_CODES=${DEMO_CODES:-on}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
     depends_on:
       - db
 

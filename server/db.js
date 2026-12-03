@@ -6,10 +6,13 @@ const { Pool, types } = require('pg');
 types.setTypeParser(1700, (v) => parseFloat(v));
 types.setTypeParser(1082, (v) => v);
 
+// Хмарні бази (Supabase тощо) вимагають SSL: прибираємо sslmode з рядка й вмикаємо ssl явно
+const rawUrl = process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/fintrack';
+const useSsl = /sslmode=(require|verify)/.test(rawUrl) || process.env.PGSSL === 'on';
 const pool = new Pool({
-  connectionString:
-    process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/fintrack',
-  max: 10,
+  connectionString: rawUrl.replace(/([?&])sslmode=[^&]*&?/, '$1').replace(/[?&]$/, ''),
+  ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+  max: process.env.VERCEL ? 3 : 10,
 });
 
 const query = (text, params) => pool.query(text, params);

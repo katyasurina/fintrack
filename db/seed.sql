@@ -3,10 +3,15 @@
 -- розраховуються в кінці скрипта (виключно з операцій).
 ALTER TABLE transactions DISABLE TRIGGER trg_tx_balance;
 
-INSERT INTO users (email, full_name) VALUES
- ('ivan.franko@example.com',    'Іван Франко'),
- ('lesya.ukrainka@example.com', 'Леся Українка'),
- ('taras.shevchenko@example.com','Тарас Шевченко');
+-- Паролі: користувачі — demo1234, адміністратор — admin123 (scrypt-хеші)
+INSERT INTO users (email, full_name, password_hash, role) VALUES
+ ('ivan.franko@example.com',    'Іван Франко',   'scrypt$c84db7714dca23838b9d6721020cf0a2$aec6d610d17d0564c060beb1b9b2f9b12f18813ca43f8e426b85f849cf7bcfe5edd35ec7157b8bb7c69123ca739d145fc888efe138f4ce1f186e213f5ae0fa70', 'user'),
+ ('lesya.ukrainka@example.com', 'Леся Українка', 'scrypt$c84db7714dca23838b9d6721020cf0a2$aec6d610d17d0564c060beb1b9b2f9b12f18813ca43f8e426b85f849cf7bcfe5edd35ec7157b8bb7c69123ca739d145fc888efe138f4ce1f186e213f5ae0fa70', 'user'),
+ ('taras.shevchenko@example.com','Тарас Шевченко','scrypt$c84db7714dca23838b9d6721020cf0a2$aec6d610d17d0564c060beb1b9b2f9b12f18813ca43f8e426b85f849cf7bcfe5edd35ec7157b8bb7c69123ca739d145fc888efe138f4ce1f186e213f5ae0fa70', 'user'),
+ ('admin@fintrack.app',          'Адміністратор', 'scrypt$ea68db53f107ea14d8d9262aae4084dd$f491565cb3d5488460227b52be8c7176894d2b1e5279f311dcb764a0e4046bc7ac1b6551e02ac86579c0530b6c6f4d90e5d25f70132edfb940a6816a00cc9fe0',  'admin');
+
+-- Тестові користувачі вже мають підтверджену пошту
+UPDATE users SET email_verified = TRUE;
 
 -- Початковий баланс ставимо 0, він перерахується в кінці скрипта
 INSERT INTO accounts (user_id, account_name, balance, currency, account_type) VALUES
@@ -108,3 +113,10 @@ SELECT u, c, l,
        date_trunc('month', CURRENT_DATE)::date,
        (date_trunc('month', CURRENT_DATE) + interval '1 month - 1 day')::date
 FROM (VALUES (1,4,9000),(1,6,2500),(1,5,1200),(1,10,2500),(2,4,6000)) AS b(u,c,l);
+
+-- Регулярні платежі для демонстрації (строки в майбутньому, тому нічого не списується одразу)
+INSERT INTO recurring_payments (user_id, account_id, category_id, title, amount, frequency, next_date) VALUES
+ (1, 1, 9, 'Netflix та Spotify',  420,  'MONTHLY', CURRENT_DATE + 4),
+ (1, 1, 8, 'Комунальні платежі', 3200,  'MONTHLY', CURRENT_DATE + 11),
+ (1, 1, 1, 'Зарплата',          42000,  'MONTHLY', CURRENT_DATE + 18),
+ (1, 1, 5, 'Проїзний',            350,  'WEEKLY',  CURRENT_DATE + 2);

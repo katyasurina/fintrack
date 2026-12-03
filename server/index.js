@@ -1,10 +1,31 @@
 'use strict';
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { query, withTransaction, pool } = require('./db');
+const { signToken, verifyToken, hashPassword, verifyPassword } = require('./auth');
+const { ensureTable: ensureCodesTable, issueCode, checkCode } = require('./codes');
+const features = require('./features');
+
+// Двоетапний вхід (пароль + код з пошти). Вимкнути: LOGIN_2FA=off
+const LOGIN_2FA = String(process.env.LOGIN_2FA || 'on').toLowerCase() !== 'off';
 
 const app = express();
-app.use(express.json());
+// Ліміт збільшено, бо імпорт виписки CSV надсилається як текст у JSON
+// CORS для фронтенду на іншому домені (Vercel): CORS_ORIGIN=https://your-app.vercel.app (кілька через кому)
+const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && allowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+  }
+  next();
+});
+app.use(express.json({ limit: '3mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 /* ------------------------------------------------------------------ */
@@ -23,37 +44,118 @@ const isMonth = (s) => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s
 const positive = (v) => Number.isFinite(Number(v)) && Number(v) > 0;
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-/** Визначає поточного користувача за заголовком X-User-Id. */
+/** Визначає поточного користувача за JWT у заголовку Authorization: Bearer <token>. */
 const auth = wrap(async (req, _res, next) => {
-  const id = parseInt(req.get('X-User-Id'), 10);
-  if (!id) throw new HttpError(401, 'Оберіть профіль користувача');
-  const { rows } = await query('SELECT user_id FROM users WHERE user_id = $1', [id]);
+  const header = req.get('Authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  let payload;
+  try {
+    payload = verifyToken(token);
+  } catch {
+    throw new HttpError(401, 'Сесія завершилась. Увійдіть знову');
+  }
+  const { rows } = await query('SELECT user_id, role, is_blocked FROM users WHERE user_id = $1', [payload.sub]);
   if (!rows.length) throw new HttpError(401, 'Користувача не знайдено');
-  req.uid = id;
+  if (rows[0].is_blocked) throw new HttpError(403, 'Акаунт заблоковано. Зверніться до адміністратора');
+  req.uid = rows[0].user_id;
+  req.role = rows[0].role;
   next();
 });
+
+/** Пропускає лише адміністраторів (використовується після auth). */
+const adminOnly = (req, _res, next) =>
+  req.role === 'admin' ? next() : next(new HttpError(403, 'Доступ лише для адміністраторів'));
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const publicUser = (u) => ({ user_id: u.user_id, email: u.email, full_name: u.full_name, role: u.role });
 
 /* ------------------------------------------------------------------ */
 /* Користувачі та довідники                                             */
 /* ------------------------------------------------------------------ */
-app.get('/api/users', wrap(async (_req, res) => {
-  const { rows } = await query('SELECT user_id, email, full_name FROM users ORDER BY user_id');
-  res.json(rows);
-}));
+/** Видає JWT і відповідь для клієнта після успішної перевірки. */
+const sessionResponse = (user) => ({ token: signToken({ sub: user.user_id, role: user.role }), user: publicUser(user) });
+/** Відповідь «потрібен код з пошти»: delivered=false означає, що SMTP не налаштовано і код у консолі сервера. */
+const codeStep = (step, email, info) => ({ step, email, delivered: info.delivered, devCode: info.devCode });
 
-app.post('/api/users', wrap(async (req, res) => {
+app.post('/api/auth/register', wrap(async (req, res) => {
   const email = str(req.body.email, 120).toLowerCase();
   const full_name = str(req.body.full_name, 100);
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Некоректний email');
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
   if (full_name.length < 2) throw new HttpError(400, 'Вкажіть ім’я');
-  const { rows } = await query(
-    'INSERT INTO users (email, full_name) VALUES ($1,$2) RETURNING user_id, email, full_name',
-    [email, full_name]
-  );
-  res.status(201).json(rows[0]);
+  if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Некоректний email');
+  if (password.length < 8) throw new HttpError(400, 'Пароль має містити щонайменше 8 символів');
+  const exists = await query('SELECT user_id, email_verified FROM users WHERE email = $1', [email]);
+  const hashed = await hashPassword(password);
+  if (exists.rows.length) {
+    // email уже підтверджений — зайнято; не підтверджений — дозволяємо завершити реєстрацію заново
+    if (exists.rows[0].email_verified) throw new HttpError(409, 'Користувач із таким email уже існує');
+    await query('UPDATE users SET full_name = $1, password_hash = $2 WHERE user_id = $3', [full_name, hashed, exists.rows[0].user_id]);
+  } else {
+    await query('INSERT INTO users (email, full_name, password_hash, email_verified) VALUES ($1,$2,$3,FALSE)', [email, full_name, hashed]);
+  }
+  const info = await issueCode(email, 'verify');
+  res.status(201).json(codeStep('verify', email, info));
 }));
 
-app.get('/api/meta', wrap(async (_req, res) => {
+/** Підтвердження пошти після реєстрації: код → акаунт активовано й одразу вхід. */
+app.post('/api/auth/verify', wrap(async (req, res) => {
+  const email = str(req.body.email, 120).toLowerCase();
+  const found = await query('SELECT user_id FROM users WHERE email = $1', [email]);
+  if (!found.rows.length) throw new HttpError(400, 'Код не знайдено. Запросіть новий');
+  await checkCode(email, 'verify', req.body.code);
+  const { rows } = await query(
+    'UPDATE users SET email_verified = TRUE WHERE email = $1 RETURNING user_id, email, full_name, role, is_blocked',
+    [email]
+  );
+  if (rows[0].is_blocked) throw new HttpError(403, 'Акаунт заблоковано. Зверніться до адміністратора');
+  res.json(sessionResponse(rows[0]));
+}));
+
+/** Повторна відправка коду підтвердження (відповідь однакова, щоб не розкривати, які email зареєстровані). */
+app.post('/api/auth/resend', wrap(async (req, res) => {
+  const email = str(req.body.email, 120).toLowerCase();
+  const found = await query('SELECT email_verified FROM users WHERE email = $1', [email]);
+  let info = { delivered: true };
+  if (found.rows.length && !found.rows[0].email_verified) info = await issueCode(email, 'verify');
+  res.json(codeStep('verify', email, info));
+}));
+
+/** Крок 1 входу: пароль. Далі — код з пошти (або одразу токен, якщо LOGIN_2FA=off). */
+app.post('/api/auth/login', wrap(async (req, res) => {
+  const email = str(req.body.email, 120).toLowerCase();
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const { rows } = await query(
+    'SELECT user_id, email, full_name, role, is_blocked, email_verified, password_hash FROM users WHERE email = $1',
+    [email]
+  );
+  const user = rows[0];
+  if (!user || !(await verifyPassword(password, user.password_hash)))
+    throw new HttpError(401, 'Невірний email або пароль');
+  if (user.is_blocked) throw new HttpError(403, 'Акаунт заблоковано. Зверніться до адміністратора');
+  if (!user.email_verified) return res.json(codeStep('verify', email, await issueCode(email, 'verify')));
+  if (LOGIN_2FA) return res.json(codeStep('code', email, await issueCode(email, 'login')));
+  res.json(sessionResponse(user));
+}));
+
+/** Крок 2 входу: код з пошти. Код видається лише після правильного пароля. */
+app.post('/api/auth/login/verify', wrap(async (req, res) => {
+  const email = str(req.body.email, 120).toLowerCase();
+  const { rows } = await query('SELECT user_id, email, full_name, role, is_blocked FROM users WHERE email = $1', [email]);
+  if (!rows.length) throw new HttpError(400, 'Код не знайдено. Запросіть новий');
+  await checkCode(email, 'login', req.body.code);
+  if (rows[0].is_blocked) throw new HttpError(403, 'Акаунт заблоковано. Зверніться до адміністратора');
+  res.json(sessionResponse(rows[0]));
+}));
+
+app.get('/api/auth/me', auth, wrap(async (req, res) => {
+  const { rows } = await query('SELECT user_id, email, full_name, role FROM users WHERE user_id = $1', [req.uid]);
+  res.json({ user: publicUser(rows[0]) });
+}));
+
+// Регулярні платежі, прогноз, підказки, імпорт CSV (server/features.js)
+features.register(app, { auth, wrap, HttpError, query, withTransaction, isDate, positive, str });
+
+app.get('/api/meta', auth, wrap(async (_req, res) => {
   const [cats, tags] = await Promise.all([
     query('SELECT category_id, name, type FROM categories ORDER BY type DESC, name'),
     query('SELECT tag_id, name FROM tags ORDER BY name'),
@@ -456,7 +558,7 @@ app.get('/api/summary', auth, wrap(async (req, res) => {
   // Використовуємо пряму підстановку для дат та валюти, щоб уникнути проблем з типами
   const own = `a.user_id = $1 AND a.currency = '${currency}'`;
 
-  const [cmp, series, byCat, top, minMonth, budgets] = await Promise.all([
+  const [cmp, series, byCat, byCatPrev, top, minMonth, budgets] = await Promise.all([
     // доходи/витрати вибраного та попереднього місяця
     query(
       `SELECT to_char(date_trunc('month', t.transaction_date), 'YYYY-MM') AS ym,
@@ -489,6 +591,16 @@ app.get('/api/summary', auth, wrap(async (req, res) => {
        JOIN categories c ON c.category_id = t.category_id
        WHERE ${own} AND c.type = 'EXPENSE'
          AND date_trunc('month', t.transaction_date) = date_trunc('month', '${monthStart}'::date)
+       GROUP BY c.name ORDER BY total DESC`,
+      [req.uid]
+    ),
+    // ті самі категорії за попередній місяць (для порівняння)
+    query(
+      `SELECT c.name AS category, SUM(t.amount) AS total
+       FROM transactions t JOIN accounts a ON a.account_id = t.account_id
+       JOIN categories c ON c.category_id = t.category_id
+       WHERE ${own} AND c.type = 'EXPENSE'
+         AND date_trunc('month', t.transaction_date) = date_trunc('month', '${monthStart}'::date - interval '1 month')
        GROUP BY c.name ORDER BY total DESC`,
       [req.uid]
     ),
@@ -548,11 +660,111 @@ app.get('/api/summary', auth, wrap(async (req, res) => {
     balance: (currencies.find((c) => c.currency === currency) || { total: 0 }).total,
     income: curr.income, expense: curr.expense,
     prev_income: prev.income, prev_expense: prev.expense,
-    series: series.rows, by_category: byCat.rows, top_expenses: top.rows,
+    series: series.rows, by_category: byCat.rows, by_category_prev: byCatPrev.rows, top_expenses: top.rows,
     min_month: minMonth.rows[0] || null,
     budgets: budgets.rows, // <-- ПОВЕРНУЛИ БЮДЖЕТИ
     all_time: all_time
   });
+}));
+
+/* ------------------------------------------------------------------ */
+/* Адмін-панель (лише role = admin)                                     */
+/* ------------------------------------------------------------------ */
+app.get('/api/admin/users', auth, adminOnly, wrap(async (_req, res) => {
+  const { rows } = await query(
+    `SELECT u.user_id, u.email, u.full_name, u.role, u.is_blocked, u.created_at,
+            (SELECT COUNT(*)::int FROM accounts a WHERE a.user_id = u.user_id) AS accounts,
+            (SELECT COUNT(*)::int FROM transactions t
+               JOIN accounts a ON a.account_id = t.account_id
+              WHERE a.user_id = u.user_id) AS transactions
+     FROM users u ORDER BY u.user_id`
+  );
+  res.json(rows);
+}));
+
+app.patch('/api/admin/users/:id/block', auth, adminOnly, wrap(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const blocked = Boolean(req.body.blocked);
+  if (id === req.uid) throw new HttpError(400, 'Не можна заблокувати власний акаунт');
+  const target = await query('SELECT role FROM users WHERE user_id = $1', [id]);
+  if (!target.rows.length) throw new HttpError(404, 'Користувача не знайдено');
+  if (target.rows[0].role === 'admin') throw new HttpError(400, 'Адміністратора заблокувати не можна');
+  const { rows } = await query(
+    'UPDATE users SET is_blocked = $1 WHERE user_id = $2 RETURNING user_id, is_blocked',
+    [blocked, id]
+  );
+  res.json(rows[0]);
+}));
+
+app.get('/api/admin/stats', auth, adminOnly, wrap(async (_req, res) => {
+  const [totals, topCategories, signups, txByMonth] = await Promise.all([
+    query(
+      `SELECT (SELECT COUNT(*) FROM users)::int                       AS users,
+              (SELECT COUNT(*) FROM users WHERE is_blocked)::int      AS blocked,
+              (SELECT COUNT(*) FROM accounts)::int                    AS accounts,
+              (SELECT COUNT(*) FROM transactions)::int                AS transactions,
+              (SELECT COUNT(*) FROM goals)::int                       AS goals,
+              (SELECT COUNT(*) FROM budgets)::int                     AS budgets`
+    ),
+    query(
+      `SELECT c.name, c.type, COUNT(t.transaction_id)::int AS n
+       FROM categories c LEFT JOIN transactions t ON t.category_id = c.category_id
+       GROUP BY c.category_id ORDER BY n DESC, c.name LIMIT 8`
+    ),
+    query(
+      `SELECT to_char(m, 'YYYY-MM') AS ym, COUNT(u.user_id)::int AS n
+       FROM generate_series(date_trunc('month', CURRENT_DATE) - interval '5 months',
+                            date_trunc('month', CURRENT_DATE), interval '1 month') m
+       LEFT JOIN users u ON date_trunc('month', u.created_at) = m
+       GROUP BY m ORDER BY m`
+    ),
+    query(
+      `SELECT to_char(m, 'YYYY-MM') AS ym, COUNT(t.transaction_id)::int AS n
+       FROM generate_series(date_trunc('month', CURRENT_DATE) - interval '5 months',
+                            date_trunc('month', CURRENT_DATE), interval '1 month') m
+       LEFT JOIN transactions t ON date_trunc('month', t.transaction_date) = m
+       GROUP BY m ORDER BY m`
+    ),
+  ]);
+  res.json({
+    totals: totals.rows[0],
+    top_categories: topCategories.rows,
+    signups: signups.rows,
+    transactions_by_month: txByMonth.rows,
+  });
+}));
+
+app.get('/api/admin/categories', auth, adminOnly, wrap(async (_req, res) => {
+  const { rows } = await query(
+    `SELECT c.category_id, c.name, c.type, COUNT(t.transaction_id)::int AS usage
+     FROM categories c LEFT JOIN transactions t ON t.category_id = c.category_id
+     GROUP BY c.category_id ORDER BY c.type DESC, c.name`
+  );
+  res.json(rows);
+}));
+
+app.put('/api/admin/categories/:id', auth, adminOnly, wrap(async (req, res) => {
+  const name = str(req.body.name, 60);
+  if (!name) throw new HttpError(400, 'Вкажіть назву категорії');
+  const { rows } = await query(
+    'UPDATE categories SET name = $1 WHERE category_id = $2 RETURNING category_id, name, type',
+    [name, req.params.id]
+  );
+  if (!rows.length) throw new HttpError(404, 'Категорію не знайдено');
+  res.json(rows[0]);
+}));
+
+app.delete('/api/admin/categories/:id', auth, adminOnly, wrap(async (req, res) => {
+  const used = await query(
+    `SELECT (SELECT COUNT(*) FROM transactions WHERE category_id = $1)::int AS tx,
+            (SELECT COUNT(*) FROM budgets      WHERE category_id = $1)::int AS bg`,
+    [req.params.id]
+  );
+  if (used.rows[0].tx || used.rows[0].bg)
+    throw new HttpError(409, 'Категорія використовується в операціях або бюджетах — видалити її не можна');
+  const { rowCount } = await query('DELETE FROM categories WHERE category_id = $1', [req.params.id]);
+  if (!rowCount) throw new HttpError(404, 'Категорію не знайдено');
+  res.status(204).end();
 }));
 
 /* ------------------------------------------------------------------ */
@@ -577,8 +789,33 @@ app.use((err, _req, res, _next) => {
 });
 
 const PORT = process.env.PORT || 3000;
+/** Додає потрібні колонки/таблиці до наявної бази (безпечно викликати щоразу), з повторами, поки БД стартує. */
+async function ensureSchema() {
+  for (let attempt = 1; attempt <= 30; attempt += 1) {
+    try {
+      // порожня база (Neon, Render): створюємо схему з db/schema.sql; на наявній базі нічого не чіпаємо
+      const { rows: [{ has }] } = await query("SELECT to_regclass('public.users') IS NOT NULL AS has");
+      if (!has) await query(fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8'));
+      await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE');
+      await query('ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT FALSE');
+      await ensureCodesTable();
+      // нові таблиці та функції (регулярні платежі, імпорт, правила категорій); скрипт ідемпотентний
+      await query(fs.readFileSync(path.join(__dirname, '..', 'db', 'features.sql'), 'utf8'));
+      if (process.env.ADMIN_EMAIL) {
+        await query("UPDATE users SET email = $1 WHERE role = 'admin' AND email <> $1 AND NOT EXISTS (SELECT 1 FROM users WHERE email = $1)", [String(process.env.ADMIN_EMAIL).toLowerCase()]);
+      }
+      return;
+    } catch (e) {
+      if (attempt === 30) { console.error('✖ Не вдалося підготувати БД:', e.message); return; }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}
+
 if (require.main === module) {
+  ensureSchema();
   app.listen(PORT, () => console.log(`FinTrack: http://localhost:${PORT}`));
   process.on('SIGINT', () => pool.end().then(() => process.exit(0)));
 }
 module.exports = app;
+module.exports.ensureSchema = ensureSchema;

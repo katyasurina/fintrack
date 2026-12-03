@@ -1,12 +1,336 @@
 @import "tailwindcss";
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background-color: #f7f7f5;
-  color: #1b1b1f;
+/* FinTrack · «Modern Orange» зі світлою та темною темами.
+   Тема перемикається атрибутом data-theme на <html> (див. src/lib/theme.js). */
+
+/* ── Кольорові змінні теми ── */
+:root {
+  color-scheme: light;
+  --c-canvas: #fbf6f1;
+  --c-card: #ffffff;
+  --card-fill: #ffffff;
+  --c-ink: #1c110b;
+  --c-mute: #6b5a4e;
+  --c-faint: #a6978b;
+  --c-line: #efe5dc;
+  --c-soft: #fff0e4;
+  --c-soft-2: #ffe1cb;
+  --c-soft-green: #e4f7ee;
+  --c-soft-red: #fdeaea;
+  --c-soft-amber: #fff2cf;
+  --c-soft-gray: #f2ece7;
+  --c-brandink: #c2410c;
+  --c-amberink: #a85a08;
+  --c-gainink: #059669;
+  --c-inc: #10b981;
+  --c-exp: #f2570f;
+  --c-card-border: rgba(28, 17, 11, 0.05);
+  --sh-card: 0 6px 26px rgba(120, 53, 15, 0.07);
+  --blob-a: rgba(255, 138, 76, 0.22);
+  --blob-b: rgba(255, 179, 71, 0.2);
+  --chart-glow: 0.55;
 }
 
-* {
-  box-sizing: border-box;
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-canvas: #0d0705;
+  --c-card: #1b100c;
+  --card-fill: linear-gradient(160deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.012) 55%), #1b100c;
+  --c-ink: #f7ede6;
+  --c-mute: #b6a398;
+  --c-faint: #7f6e63;
+  --c-line: #2d1d16;
+  --c-soft: #2c180e;
+  --c-soft-2: #3d2112;
+  --c-soft-green: #10281f;
+  --c-soft-red: #2e1315;
+  --c-soft-amber: #2c2110;
+  --c-soft-gray: #261a15;
+  --c-brandink: #ff8a4c;
+  --c-amberink: #fbbf24;
+  --c-gainink: #34d399;
+  --c-inc: #34d399;
+  --c-exp: #ff7a2e;
+  --c-card-border: rgba(255, 255, 255, 0.07);
+  --sh-card: 0 10px 40px rgba(0, 0, 0, 0.45);
+  --blob-a: rgba(255, 106, 51, 0.2);
+  --blob-b: rgba(255, 150, 60, 0.14);
+  --chart-glow: 1;
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-canvas: var(--c-canvas);
+  --color-card: var(--c-card);
+  --color-ink: var(--c-ink);
+  --color-mute: var(--c-mute);
+  --color-faint: var(--c-faint);
+  --color-line: var(--c-line);
+  --color-soft: var(--c-soft);
+  --color-soft-2: var(--c-soft-2);
+  --color-soft-green: var(--c-soft-green);
+  --color-soft-red: var(--c-soft-red);
+  --color-soft-amber: var(--c-soft-amber);
+  --color-soft-gray: var(--c-soft-gray);
+  --color-brandink: var(--c-brandink);
+  --color-amberink: var(--c-amberink);
+  --color-gainink: var(--c-gainink);
+}
+
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-gain: #10b981;
+  --color-loss: #ef4444;
+
+  --color-ember-950: #2a0603;
+  --color-ember-900: #4a0b05;
+  --color-ember-800: #7a1306;
+  --color-ember-700: #a3180a;
+
+  --shadow-card: var(--sh-card);
+  --shadow-lift: 0 14px 44px rgba(234, 88, 12, 0.22);
+  --shadow-pop: 0 24px 80px rgba(31, 41, 55, 0.28);
+
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+  @keyframes pulse-soft {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+}
+
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+/* Компактніший масштаб на ноутбуках і при збільшенні Windows 125–150% */
+@media (min-width: 1024px) { html { font-size: 14px; } }
+@media (min-width: 1700px) { html { font-size: 15px; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  transition: background-color 0.4s ease, color 0.4s ease;
+}
+* { box-sizing: border-box; }
+:focus-visible { outline: 2px solid #f97316; outline-offset: 2px; }
+::selection { background: #fed7aa; color: #431407; }
+
+/* ── Фони ── */
+@utility bg-brand { background-image: linear-gradient(135deg, #f97316 0%, #ea580c 100%); }
+@utility bg-ember {
+  background-color: #5a0c05;
+  background-image:
+    radial-gradient(120% 90% at 85% 110%, rgba(253, 186, 116, 0.95) 0%, rgba(249, 115, 22, 0.75) 30%, rgba(249, 115, 22, 0) 62%),
+    radial-gradient(90% 70% at 0% 0%, rgba(42, 6, 3, 0.9) 0%, rgba(42, 6, 3, 0) 70%),
+    linear-gradient(165deg, #5a0c05 0%, #9a1a0a 38%, #ea580c 78%, #fb923c 100%);
+}
+@utility glass {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.1));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.16;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ── Компоненти ── */
+@utility card {
+  background: var(--card-fill);
+  border: 1px solid var(--c-card-border);
+  border-radius: 1.5rem;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease, border-color 0.3s ease, background-color 0.4s ease;
+}
+/* Картка, яка реагує на наведення: легке підняття та помаранчеве світіння */
+@utility card-hover {
+  &:hover {
+    transform: translateY(-3px);
+    border-color: rgba(249, 115, 22, 0.35);
+    box-shadow: var(--shadow-card), 0 14px 40px rgba(249, 115, 22, 0.16);
+  }
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold
+         transition-[transform,box-shadow,background-color,color,opacity,border-color] duration-200 select-none
+         disabled:opacity-50 disabled:pointer-events-none cursor-pointer;
+  &:active { transform: scale(0.97); }
+}
+@utility btn-primary {
+  @apply btn bg-brand text-white shadow-[0_8px_20px_rgba(234,88,12,0.28)] hover:shadow-[0_10px_30px_rgba(249,115,22,0.5)];
+  &:hover { transform: translateY(-1px); }
+}
+@utility btn-ghost { @apply btn bg-card text-ink border border-line hover:bg-soft hover:text-brandink hover:border-soft-2; }
+@utility btn-soft { @apply btn bg-soft text-brandink hover:bg-soft-2; }
+@utility btn-white { @apply btn bg-white text-[#1c110b] shadow-[0_6px_18px_rgba(0,0,0,0.12)] hover:bg-orange-50; }
+@utility btn-glass { @apply btn glass text-white hover:bg-white/30; }
+@utility btn-dark { @apply btn bg-ink text-canvas hover:opacity-85; }
+@utility btn-danger { @apply btn bg-soft-red text-red-500 hover:brightness-95; }
+
+@utility input {
+  @apply w-full rounded-2xl border border-line bg-canvas px-4 py-3 text-sm text-ink
+         placeholder:text-faint transition-colors duration-150
+         focus:bg-card focus:border-orange-400 focus:outline-none focus:ring-4 focus:ring-orange-500/20;
+}
+select.input {
+  appearance: none;
+  padding-right: 2.5rem;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a6978b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 1rem center;
+}
+select.input option { background: var(--c-card); color: var(--c-ink); }
+@utility field-label { @apply block text-[13px] font-semibold text-ink mb-1.5; }
+@utility chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold; }
+
+.tabular { font-variant-numeric: tabular-nums; }
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; }
+.scroll-thin::-webkit-scrollbar { height: 6px; width: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: var(--c-line); border-radius: 99px; }
+
+/* ── Живий фон застосунку: повільно пливуть теплі плями ── */
+.app-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.app-bg i {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  will-change: transform;
+}
+.app-bg i:nth-child(1) { width: 38rem; height: 38rem; top: -12rem; right: -8rem; background: var(--blob-a); animation: app-drift-a 26s ease-in-out infinite alternate; }
+.app-bg i:nth-child(2) { width: 34rem; height: 34rem; bottom: -14rem; left: 12rem; background: var(--blob-b); animation: app-drift-b 32s ease-in-out infinite alternate; }
+.app-bg i:nth-child(3) { width: 24rem; height: 24rem; top: 38%; right: 24%; background: var(--blob-a); opacity: 0.6; animation: app-drift-b 38s ease-in-out infinite alternate-reverse; }
+@keyframes app-drift-a { to { transform: translate3d(-9rem, 7rem, 0) scale(1.15); } }
+@keyframes app-drift-b { to { transform: translate3d(8rem, -6rem, 0) scale(1.1); } }
+
+/* ── Перемикач теми ── */
+.theme-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 3.6rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--c-line);
+  background: var(--c-soft-gray);
+  color: var(--c-faint);
+  cursor: pointer;
+  transition: background-color 0.3s, border-color 0.3s;
+}
+.theme-switch:hover { border-color: rgba(249, 115, 22, 0.5); }
+.theme-switch .ts-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(2rem - 6px);
+  height: calc(2rem - 6px);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #ff8a4c, #e2430c);
+  box-shadow: 0 2px 10px rgba(249, 115, 22, 0.5);
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.theme-switch[data-dark="true"] .ts-knob { transform: translateX(1.6rem); }
+
+/* ── Скелетони й прогрес ── */
+.skeleton {
+  border-radius: 1.5rem;
+  background: linear-gradient(100deg, var(--c-soft-gray) 30%, var(--c-soft) 50%, var(--c-soft-gray) 70%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s linear infinite;
+}
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+.bar-shine { position: relative; overflow: hidden; }
+.bar-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: bar-shine 3.4s ease-in-out 1.2s infinite;
+}
+@keyframes bar-shine { 60%, 100% { transform: translateX(120%); } }
+
+.ring-glow { filter: none; }
+
+/* ── Герой: плавучі картки й світіння ── */
+.float-soft { animation: float-soft 7s ease-in-out infinite; }
+@keyframes float-soft { 50% { transform: translateY(-8px) rotate(0.4deg); } }
+.hero-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(46px);
+  pointer-events: none;
+  animation: hero-glow 9s ease-in-out infinite alternate;
+}
+@keyframes hero-glow { to { transform: translate3d(-4rem, 2rem, 0) scale(1.2); opacity: 0.75; } }
+
+/* ── Графік «світлова ріка» (AreaChart) ── */
+.ac-grid { stroke: var(--c-line); stroke-width: 1; }
+.ac-tick { fill: var(--c-faint); font-family: var(--font-mono); font-size: 11px; }
+.ac-month { fill: var(--c-faint); font-size: 12px; font-weight: 500; transition: fill 0.2s; }
+.ac-month[data-on="true"] { fill: var(--c-brandink); font-weight: 700; }
+.ac-line { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ac-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ac-draw 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards; }
+@keyframes ac-draw { to { stroke-dashoffset: 0; } }
+.ac-fade { opacity: 0; animation: ac-fade 1.1s ease 0.55s forwards; }
+@keyframes ac-fade { to { opacity: 1; } }
+.ac-glow { opacity: var(--chart-glow); }
+.ac-marker { transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+.ac-pulse { transform-box: fill-box; transform-origin: center; animation: ac-pulse 2.2s ease-out infinite; }
+@keyframes ac-pulse { 0% { transform: scale(0.6); opacity: 0.7; } 100% { transform: scale(2.6); opacity: 0; } }
+.ac-tip { transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1), top 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+.chart-card { position: relative; overflow: hidden; }
+:root[data-theme="dark"] .chart-card::before {
+  content: "";
+  position: absolute;
+  inset: auto -10% -45% -10%;
+  height: 80%;
+  pointer-events: none;
+  background: radial-gradient(50% 60% at 50% 100%, rgba(249, 115, 22, 0.22), transparent 70%);
+}
+.pill-group { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--c-soft-gray); }
+.pill {
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--c-mute);
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+.pill[aria-pressed="true"] { background: var(--c-card); color: var(--c-ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+.legend-btn { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; transition: opacity 0.2s; }
+.legend-btn[aria-pressed="false"] { opacity: 0.4; }
+
+/* Рядки списків: ковзають при наведенні */
+.row-slide { transition: background-color 0.2s, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+.row-slide:hover { transform: translateX(4px); }
+
+/* Активний пункт меню світиться у темній темі */
+:root[data-theme="dark"] .nav-active { box-shadow: 0 0 26px rgba(249, 115, 22, 0.22), inset 0 0 0 1px rgba(249, 115, 22, 0.25); }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-bg i, .hero-glow, .float-soft, .bar-shine::after, .ac-pulse, .skeleton { animation: none !important; }
+  .ac-draw { animation: none; stroke-dashoffset: 0; }
+  .ac-fade { animation: none; opacity: 1; }
+  .card-hover:hover, .row-slide:hover { transform: none; }
 }

@@ -1,25 +1,30 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { TrendingUp, TrendingDown, Calendar, Plus, ArrowRightLeft, Trash2, Wallet } from 'lucide-react';
 import { api } from '../api';
-import { Wallet, TrendingUp, TrendingDown, Calendar, Plus, ArrowRightLeft, Trash2 } from 'lucide-react';
 import AddAccountModal from '../components/AddAccountModal';
 import TransferModal from '../components/TransferModal';
+import Money from '../ui/Money';
+import { EmptyState, IconTile, PageHeader, Skeleton } from '../ui/Common';
+
+const TYPES = {
+  STANDARD: { label: 'Звичайний', bg: 'bg-ember' },
+  SAVINGS: { label: 'Ощадний', bg: 'bg-gradient-to-br from-amber-400 via-orange-500 to-orange-600' },
+  CREDIT: { label: 'Кредитний', bg: 'bg-gradient-to-br from-gray-700 via-ember-900 to-ember-950' },
+};
 
 export default function Accounts() {
-  const [accounts, setAccounts] = useState([]);
+  const [accounts, setAccounts] = useState(null);
   const [stats, setStats] = useState({ total_income: 0, total_expense: 0, months: 0 });
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
 
   const loadData = () => {
     api('/accounts').then(setAccounts).catch(console.error);
-    api('/summary').then(data => {
-      if (data && data.all_time) setStats(data.all_time);
-    }).catch(console.error);
+    api('/summary').then((d) => d?.all_time && setStats(d.all_time)).catch(console.error);
   };
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { loadData(); }, []);
 
   const handleDelete = async (id) => {
     if (!confirm('Ви впевнені, що хочете видалити цей рахунок? Усі операції на ньому також зникнуть.')) return;
@@ -29,77 +34,78 @@ export default function Accounts() {
     } catch (err) { alert(err.message); }
   };
 
-  const formatMoney = (val, cur = 'UAH') => new Intl.NumberFormat('uk-UA', { style: 'currency', currency: cur, maximumFractionDigits: 2 }).format(val);
+  const list = accounts ?? [];
 
   return (
-    <div className="max-w-6xl space-y-8">
-      <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold text-gray-900">Рахунки</h1>
-        <div className="flex gap-3">
-          <button 
-            onClick={() => setIsTransferOpen(true)} 
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-[#e7e6e1] text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50"
-          >
-            <ArrowRightLeft size={16} /> Переказ
-          </button>
-          <button 
-            onClick={() => setIsAddOpen(true)} 
-            className="flex items-center gap-2 px-4 py-2 bg-[#4c5fd5] text-white rounded-lg text-sm font-medium hover:bg-[#3d4eb5]"
-          >
-            <Plus size={16} /> Новий рахунок
-          </button>
-        </div>
-      </div>
-      
-      {/* Блок статистики */}
-      <div className="bg-white border border-[#e7e6e1] rounded-2xl p-6 flex flex-wrap gap-8 justify-between items-center">
+    <div className="space-y-6">
+      <PageHeader title="Рахунки" subtitle="Картки, готівка та накопичення в одному місці">
+        <button onClick={() => setIsTransferOpen(true)} disabled={list.length < 2} className="btn-ghost"><ArrowRightLeft size={16} /> Переказ</button>
+        <button onClick={() => setIsAddOpen(true)} className="btn-primary"><Plus size={16} /> Новий рахунок</button>
+      </PageHeader>
+
+      <div className="card grid gap-6 p-6 sm:grid-cols-3">
         <div className="flex items-center gap-4">
-          <div className="p-3 bg-green-50 rounded-xl"><TrendingUp size={24} className="text-green-600" /></div>
+          <IconTile icon={TrendingUp} tone="green" size={22} />
           <div>
-            <div className="text-sm text-gray-500">Всього доходів</div>
-            <div className="text-xl font-bold text-green-600">{formatMoney(stats.total_income)}</div>
+            <div className="text-sm font-semibold text-mute">Всього доходів</div>
+            <Money value={stats.total_income} digits={0} animated className="text-xl font-extrabold text-gain" />
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <div className="p-3 bg-red-50 rounded-xl"><TrendingDown size={24} className="text-red-600" /></div>
+          <IconTile icon={TrendingDown} tone="red" size={22} />
           <div>
-            <div className="text-sm text-gray-500">Всього витрат</div>
-            <div className="text-xl font-bold text-red-600">{formatMoney(stats.total_expense)}</div>
+            <div className="text-sm font-semibold text-mute">Всього витрат</div>
+            <Money value={stats.total_expense} digits={0} animated className="text-xl font-extrabold text-loss" />
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <div className="p-3 bg-blue-50 rounded-xl"><Calendar size={24} className="text-[#4c5fd5]" /></div>
+          <IconTile icon={Calendar} size={22} />
           <div>
-            <div className="text-sm text-gray-500">Накопичено за {stats.months} міс.</div>
-            <div className="text-xl font-bold text-gray-900">{formatMoney(stats.total_income - stats.total_expense)}</div>
+            <div className="text-sm font-semibold text-mute">Накопичено за {stats.months} міс.</div>
+            <Money value={stats.total_income - stats.total_expense} digits={0} animated className="text-xl font-extrabold" />
           </div>
         </div>
       </div>
 
-      {/* Список рахунків */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {accounts.map((acc) => (
-          <div key={acc.account_id} className="p-6 bg-white border border-[#e7e6e1] rounded-2xl flex flex-col gap-4 relative group">
-            <button 
-              onClick={() => handleDelete(acc.account_id)}
-              className="absolute top-4 right-4 p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"
-              title="Видалити рахунок"
-            >
-              <Trash2 size={18} />
-            </button>
-            
-            <div className="flex justify-between items-start pr-8">
-              <span className="font-semibold text-lg">{acc.account_name}</span>
-              <span className="text-xs font-medium px-2 py-1 bg-gray-100 rounded text-gray-600">{acc.account_type}</span>
-            </div>
-            <div className="flex items-center gap-2 text-gray-500 text-sm"><Wallet size={16} />{acc.currency}</div>
-            <div className={`text-2xl font-bold ${acc.balance < 0 ? 'text-red-600' : 'text-gray-900'}`}>{formatMoney(acc.balance, acc.currency)}</div>
-          </div>
-        ))}
-      </div>
+      {accounts === null ? (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3"><Skeleton className="h-48" /><Skeleton className="h-48" /><Skeleton className="h-48" /></div>
+      ) : list.length === 0 ? (
+        <EmptyState icon={Wallet} title="Рахунків ще немає" text="Додайте картку або готівку — і всі операції матимуть, до чого прив’язатись."
+          action={<button onClick={() => setIsAddOpen(true)} className="btn-primary"><Plus size={16} /> Новий рахунок</button>} />
+      ) : (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {list.map((acc, i) => {
+            const type = TYPES[acc.account_type] ?? TYPES.STANDARD;
+            return (
+              <motion.article key={acc.account_id}
+                initial={{ opacity: 0, y: 24, rotate: -1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }}
+                transition={{ delay: i * 0.07, duration: 0.6, ease: [0.22, 1, 0.36, 1] }} whileHover={{ y: -6, scale: 1.015 }}
+                className={`grain group relative flex min-h-48 flex-col justify-between overflow-hidden rounded-[1.75rem] p-6 text-white shadow-lift ${type.bg}`}>
+                <div className="relative z-10 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-lg font-bold">{acc.account_name}</div>
+                    <div className="mt-0.5 font-mono text-xs text-white/70">•••• {String(acc.account_id).padStart(4, '0')}</div>
+                  </div>
+                  <span className="glass rounded-full px-3 py-1 text-xs font-semibold">{type.label}</span>
+                </div>
+                <div className="relative z-10 mt-8">
+                  <Money value={acc.balance} currency={acc.currency} className="block text-3xl font-semibold" />
+                  <div className="mt-1 text-xs font-semibold text-white/70">{acc.currency}</div>
+                </div>
+                <button onClick={() => handleDelete(acc.account_id)} title="Видалити рахунок" aria-label={`Видалити рахунок ${acc.account_name}`}
+                  className="glass absolute bottom-5 right-5 z-10 grid h-9 w-9 place-items-center rounded-full text-white transition-all hover:bg-red-500/80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100">
+                  <Trash2 size={16} />
+                </button>
+              </motion.article>
+            );
+          })}
+        </div>
+      )}
 
-      {isAddOpen && <AddAccountModal onClose={() => setIsAddOpen(false)} onSuccess={loadData} />}
-      {isTransferOpen && <TransferModal accounts={accounts} onClose={() => setIsTransferOpen(false)} onSuccess={loadData} />}
+      <AnimatePresence>
+        {isAddOpen && <AddAccountModal onClose={() => setIsAddOpen(false)} onSuccess={loadData} />}
+        {isTransferOpen && <TransferModal accounts={list} onClose={() => setIsTransferOpen(false)} onSuccess={loadData} />}
+      </AnimatePresence>
     </div>
   );
 }
