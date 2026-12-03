@@ -10,6 +10,7 @@
   --mute: #6a564a;
   --line: rgba(28, 17, 11, 0.11);
   --glass: rgba(255, 252, 248, 0.62);
+  --glass-solid: rgba(255, 251, 247, 0.96);
   --glass-line: rgba(255, 255, 255, 0.85);
   --brand: #e2430c;
   --brand-hover: #c93a08;
@@ -48,6 +49,7 @@
   --mute: #b6a296;
   --line: rgba(255, 255, 255, 0.1);
   --glass: rgba(34, 21, 14, 0.58);
+  --glass-solid: rgba(34, 21, 14, 0.96);
   --glass-line: rgba(255, 255, 255, 0.12);
   --brand: #ff6a33;
   --brand-hover: #ff8352;
@@ -362,7 +364,7 @@
 }
 .lp-slot--feed { --d: 0.9s; --k: 1.5; bottom: 1%; left: -3%; width: 50%; }
 .lp-feed { display: grid; gap: 1.6cqw; }
-.lp-feed .lp-toast { padding: 1.7cqw 3cqw 1.7cqw 1.7cqw; animation: pop 0.8s cubic-bezier(0.22, 1, 0.36, 1) var(--fd, 0s) backwards; }
+.lp-feed .lp-toast { background: var(--glass-solid, var(--glass)); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); padding: 1.7cqw 3cqw 1.7cqw 1.7cqw; animation: pop 0.8s cubic-bezier(0.22, 1, 0.36, 1) var(--fd, 0s) backwards; }
 .lp-feed .lp-toast__ico { width: 7cqw; height: 7cqw; }
 .lp-feed .lp-toast__ico svg { width: 3.6cqw; height: 3.6cqw; }
 .lp-toast__ico.is-gain { background: color-mix(in srgb, var(--gain) 18%, transparent); color: var(--gain); }
