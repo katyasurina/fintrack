@@ -1,18 +1,4 @@
-# Залежності
-node_modules/
-client/node_modules/
-
-# Змінні середовища (там пароль!)
+node_modules
+dist
 .env
-
-# Файли збірки
-dist/
-client/dist/
-
-# Логи
-*.log
-npm-debug.log*
-
-# Системні файли
 .DS_Store
-Thumbs.db
