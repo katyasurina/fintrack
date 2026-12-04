@@ -6,13 +6,23 @@
   "scripts": {
     "start": "node server/index.js",
     "db:init": "node server/init-db.js",
-    "db:migrate": "node server/migrate-auth.js"
+    "db:migrate": "node server/migrate-auth.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "nodemailer": "^6.9.16",
     "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@^4.24.0"
   }
 }
